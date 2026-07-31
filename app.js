@@ -1,25 +1,75 @@
 /* ===================== Rota Comercial — app.js =====================
-   Armazenamento local (localStorage) — funciona 100% offline no aparelho.
+   Armazenamento local (IndexedDB) — funciona 100% offline no aparelho.
    Não depende de servidor: cada vendedor tem seus dados no próprio celular.
+   IndexedDB é usado (em vez de localStorage) porque as fotos dos produtos
+   em base64 estouram rápido o limite de ~5-10MB do localStorage.
 ====================================================================== */
 
-const STORAGE_KEY = 'rota_comercial_produtos_v1';
+const STORAGE_KEY = 'rota_comercial_produtos_v1'; // chave dentro do IndexedDB
+const LEGACY_STORAGE_KEY = 'rota_comercial_produtos_v1'; // mesma chave usada antes no localStorage (migração)
 
-let produtos = loadProdutos();
+let produtos = [];
 let scannerInstance = null;
 let scannerTargetInput = null; // quando aberto pelo formulário, preenche esse input
 let currentShareProduct = null;
 
-/* ---------------- storage ---------------- */
-function loadProdutos(){
-  try{
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  }catch(e){ return []; }
+/* ---------------- storage (IndexedDB) ---------------- */
+const DB_NAME = 'rota_comercial_db';
+const DB_STORE = 'kv';
+let dbPromise = null;
+
+function openDb(){
+  if(dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject)=>{
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = ()=>{
+      if(!req.result.objectStoreNames.contains(DB_STORE)) req.result.createObjectStore(DB_STORE);
+    };
+    req.onsuccess = ()=> resolve(req.result);
+    req.onerror = ()=> reject(req.error);
+  });
+  return dbPromise;
 }
-function saveProdutos(){
+function idbGet(key){
+  return openDb().then(db => new Promise((resolve, reject)=>{
+    const tx = db.transaction(DB_STORE, 'readonly');
+    const req = tx.objectStore(DB_STORE).get(key);
+    req.onsuccess = ()=> resolve(req.result);
+    req.onerror = ()=> reject(req.error);
+  }));
+}
+function idbSet(key, value){
+  return openDb().then(db => new Promise((resolve, reject)=>{
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put(value, key);
+    tx.oncomplete = ()=> resolve(true);
+    tx.onerror = ()=> reject(tx.error);
+  }));
+}
+
+async function loadProdutos(){
   try{
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(produtos));
+    const data = await idbGet(STORAGE_KEY);
+    if(data) return data;
+  }catch(e){ /* IndexedDB indisponível — segue pra migração/local */ }
+
+  // migração automática: dados antigos gravados no localStorage
+  try{
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed)){
+        await idbSet(STORAGE_KEY, parsed);
+        localStorage.removeItem(LEGACY_STORAGE_KEY); // libera o espaço limitado do localStorage
+        return parsed;
+      }
+    }
+  }catch(e){ /* ignora e começa vazio */ }
+  return [];
+}
+async function saveProdutos(){
+  try{
+    await idbSet(STORAGE_KEY, produtos);
     return true;
   }catch(e){
     toast('Armazenamento cheio — a alteração NÃO foi salva. Exporte um backup e remova fotos antigas.');
@@ -231,14 +281,14 @@ function renderEstoque(filter){
   });
 
   list.querySelectorAll('button[data-act]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
+    btn.addEventListener('click', async ()=>{
       const p = produtos.find(x=>x.id === btn.dataset.id);
       if(!p) return;
       const antes = p.estoque;
       if(btn.dataset.act === 'inc') p.estoque++;
       else p.estoque = Math.max(0, p.estoque - 1);
-      if(!saveProdutos()) p.estoque = antes;
       renderEstoque(q);
+      if(!await saveProdutos()){ p.estoque = antes; renderEstoque(q); }
     });
   });
 
@@ -351,7 +401,7 @@ function resizeImage(dataUrl, maxDim, cb){
   img.src = dataUrl;
 }
 
-document.getElementById('btn-salvar-produto').addEventListener('click', ()=>{
+document.getElementById('btn-salvar-produto').addEventListener('click', async ()=>{
   const id = document.getElementById('p-id').value;
   const nome = document.getElementById('p-nome').value.trim();
   if(!nome){ toast('Digite o nome do produto'); return; }
@@ -374,10 +424,10 @@ document.getElementById('btn-salvar-produto').addEventListener('click', ()=>{
     const p = produtos.find(x=>x.id === id);
     const antes = {...p};
     Object.assign(p, {nome, codigo, preco, estoque, minimo, foto: foto || p.foto});
-    if(!saveProdutos()){ Object.assign(p, antes); return; }
+    if(!await saveProdutos()){ Object.assign(p, antes); return; }
   } else {
     produtos.push({id: uid(), nome, codigo, preco, estoque, minimo, foto});
-    if(!saveProdutos()){ produtos.pop(); return; }
+    if(!await saveProdutos()){ produtos.pop(); return; }
   }
   closeSheet('sheet-produto');
   renderProdutosList();
@@ -385,13 +435,13 @@ document.getElementById('btn-salvar-produto').addEventListener('click', ()=>{
   toast('Produto salvo');
 });
 
-document.getElementById('btn-excluir-produto').addEventListener('click', ()=>{
+document.getElementById('btn-excluir-produto').addEventListener('click', async ()=>{
   const id = document.getElementById('p-id').value;
   if(!id) return;
   if(!confirm('Excluir este produto?')) return;
   const antes = produtos;
   produtos = produtos.filter(p=>p.id !== id);
-  if(!saveProdutos()){ produtos = antes; return; }
+  if(!await saveProdutos()){ produtos = antes; return; }
   closeSheet('sheet-produto');
   renderProdutosList();
   renderEstoque();
@@ -601,7 +651,7 @@ function stopScanner(){
     scannerInstance = null;
   }
 }
-function handleScanResult(code){
+async function handleScanResult(code){
   stopScanner();
   closeSheet('sheet-scanner');
   if(scannerTargetInput){
@@ -614,20 +664,18 @@ function handleScanResult(code){
   if(existing){
     const antes = existing.estoque;
     existing.estoque++;
-    const ok = saveProdutos();
-    if(!ok) existing.estoque = antes;
     document.querySelector('.tab-btn[data-view="estoque"]').click();
     document.getElementById('estoque-search').value = '';
     renderEstoque('');
     highlightProductCard(existing.id);
-    if(ok){
-      toast(`${existing.nome}: ${existing.estoque} em estoque (+1)`, ()=>{
-        const antesUndo = existing.estoque;
-        existing.estoque = Math.max(0, existing.estoque - 1);
-        if(!saveProdutos()) existing.estoque = antesUndo;
-        renderEstoque('');
-      });
-    }
+    const ok = await saveProdutos();
+    if(!ok){ existing.estoque = antes; renderEstoque(''); return; }
+    toast(`${existing.nome}: ${existing.estoque} em estoque (+1)`, async ()=>{
+      const antesUndo = existing.estoque;
+      existing.estoque = Math.max(0, existing.estoque - 1);
+      renderEstoque('');
+      if(!await saveProdutos()){ existing.estoque = antesUndo; renderEstoque(''); }
+    });
   } else {
     openNewProduto();
     document.getElementById('p-codigo').value = code;
@@ -677,7 +725,7 @@ function exportarBackup(){
 
 function importarBackup(file){
   const reader = new FileReader();
-  reader.onload = ()=>{
+  reader.onload = async ()=>{
     try{
       // validação em "staging": nada toca os dados atuais até tudo passar
       const data = JSON.parse(reader.result);
@@ -704,7 +752,7 @@ function importarBackup(file){
       if(!confirm(`Este backup tem ${staging.length} produtos (exportado em ${quando}). Substituir os ${produtos.length} atuais?`)) return;
       const antes = produtos;
       produtos = staging;
-      if(!saveProdutos()){ produtos = antes; return; }
+      if(!await saveProdutos()){ produtos = antes; return; }
       renderEstoque(); renderProdutosList(); renderPortfolio();
       closeSheet('sheet-config');
       toast(`Backup restaurado: ${produtos.length} produtos`);
@@ -726,8 +774,11 @@ document.getElementById('backup-file-input').addEventListener('change', (e)=>{
 });
 
 /* ---------------- init ---------------- */
-renderEstoque();
-renderProdutosList();
+(async function init(){
+  produtos = await loadProdutos();
+  renderEstoque();
+  renderProdutosList();
+})();
 
 /* pede ao navegador para não apagar os dados em limpezas automáticas (melhor esforço, não é garantia) */
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
