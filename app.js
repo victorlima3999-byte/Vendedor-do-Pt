@@ -773,6 +773,105 @@ document.getElementById('backup-file-input').addEventListener('change', (e)=>{
   e.target.value = '';
 });
 
+/* ===================== NUVEM (Firebase) — backup opcional sob demanda =====================
+   Não sincroniza sozinho: o vendedor aperta "Enviar" ou "Baixar" quando quiser.
+   Pensado pra um vendedor usando um celular por vez (sem edição simultânea).
+====================================================================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyBs•••••••••••••••••••••••••••••••",
+  authDomain: "vendedor-do-pt.firebaseapp.com",
+  projectId: "vendedor-do-pt",
+  storageBucket: "vendedor-do-pt.firebasestorage.app",
+  messagingSenderId: "976719488405",
+  appId: "1:976719488405:web:2951c9b5f8c74ba3b1029c"
+};
+firebase.initializeApp(firebaseConfig);
+const cloudAuth = firebase.auth();
+const cloudDb = firebase.firestore();
+
+function traduzErroFirebase(e){
+  const map = {
+    'auth/email-already-in-use': 'esse email já tem conta',
+    'auth/invalid-email': 'email inválido',
+    'auth/weak-password': 'senha muito curta (mínimo 6 caracteres)',
+    'auth/user-not-found': 'email não cadastrado',
+    'auth/wrong-password': 'senha incorreta',
+    'auth/invalid-credential': 'email ou senha incorretos'
+  };
+  return map[e.code] || e.message || 'erro desconhecido';
+}
+
+cloudAuth.onAuthStateChanged(user=>{
+  const logado = !!user;
+  document.getElementById('cloud-login-form').style.display = logado ? 'none' : 'block';
+  document.getElementById('cloud-actions').style.display = logado ? 'block' : 'none';
+  document.getElementById('cloud-status').textContent = logado ? `Conectado como ${user.email}` : 'Não conectado';
+});
+
+document.getElementById('btn-cloud-entrar').addEventListener('click', async ()=>{
+  const email = document.getElementById('cloud-email').value.trim();
+  const senha = document.getElementById('cloud-senha').value;
+  if(!email || !senha){ toast('Preencha email e senha'); return; }
+  try{
+    await cloudAuth.signInWithEmailAndPassword(email, senha);
+    toast('Conectado com sucesso');
+  }catch(e){
+    toast('Não foi possível entrar: ' + traduzErroFirebase(e));
+  }
+});
+document.getElementById('btn-cloud-criar-conta').addEventListener('click', async ()=>{
+  const email = document.getElementById('cloud-email').value.trim();
+  const senha = document.getElementById('cloud-senha').value;
+  if(!email || !senha){ toast('Preencha email e senha'); return; }
+  try{
+    await cloudAuth.createUserWithEmailAndPassword(email, senha);
+    toast('Conta criada e conectada');
+  }catch(e){
+    toast('Não foi possível criar conta: ' + traduzErroFirebase(e));
+  }
+});
+document.getElementById('btn-cloud-sair').addEventListener('click', async ()=>{
+  await cloudAuth.signOut();
+  toast('Desconectado');
+});
+
+document.getElementById('btn-enviar-nuvem').addEventListener('click', async ()=>{
+  const user = cloudAuth.currentUser;
+  if(!user) return;
+  if(!confirm(`Enviar ${produtos.length} produtos para a nuvem? Isso substitui o que já estava salvo lá.`)) return;
+  try{
+    const col = cloudDb.collection('usuarios').doc(user.uid).collection('produtos');
+    const existentes = await col.get();
+    const batch = cloudDb.batch();
+    existentes.forEach(doc => batch.delete(doc.ref));
+    produtos.forEach(p => batch.set(col.doc(p.id), p));
+    await batch.commit();
+    toast('Produtos enviados para a nuvem');
+  }catch(e){
+    toast('Não foi possível enviar: ' + traduzErroFirebase(e));
+  }
+});
+
+document.getElementById('btn-baixar-nuvem').addEventListener('click', async ()=>{
+  const user = cloudAuth.currentUser;
+  if(!user) return;
+  try{
+    const col = cloudDb.collection('usuarios').doc(user.uid).collection('produtos');
+    const snapshot = await col.get();
+    const lista = snapshot.docs.map(doc => doc.data());
+    const validos = lista.filter(p => p && typeof p.nome === 'string' && p.nome.trim());
+    if(validos.length === 0){ toast('Não há nada salvo na nuvem ainda'); return; }
+    if(!confirm(`A nuvem tem ${validos.length} produtos. Substituir os ${produtos.length} atuais deste celular?`)) return;
+    const antes = produtos;
+    produtos = validos;
+    if(!await saveProdutos()){ produtos = antes; return; }
+    renderEstoque(); renderProdutosList(); renderPortfolio();
+    toast(`Baixado da nuvem: ${produtos.length} produtos`);
+  }catch(e){
+    toast('Não foi possível baixar: ' + traduzErroFirebase(e));
+  }
+});
+
 /* ---------------- init ---------------- */
 (async function init(){
   produtos = await loadProdutos();
