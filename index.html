@@ -558,8 +558,25 @@
     <button class="btn btn-primary btn-block" id="btn-exportar-backup" style="margin-bottom:10px;">Exportar backup (.json)</button>
     <button class="btn btn-ghost btn-block" id="btn-importar-backup">Importar backup</button>
     <input type="file" id="backup-file-input" accept=".json,application/json" style="display:none;">
-    <p style="font-size:12px; color:var(--ink-60); margin:14px 0 0; line-height:1.5;">
+        <p style="font-size:12px; color:var(--ink-60); margin:14px 0 0; line-height:1.5;">
       Dica: depois de exportar, envie o arquivo pra você mesmo no WhatsApp. Se trocar de celular ou o navegador limpar os dados, é só importar de volta.
+    </p>
+
+    <h2 class="section-title" style="margin-top:22px;">Backup na nuvem</h2>
+    <p id="cloud-status" style="font-size:13px; color:var(--ink-60); margin:0 0 12px;">Não conectado</p>
+    <div id="cloud-login-form">
+      <div class="field"><input type="email" id="cloud-email" placeholder="Email"></div>
+      <div class="field"><input type="password" id="cloud-senha" placeholder="Senha (mínimo 6 caracteres)"></div>
+      <button class="btn btn-primary btn-block" id="btn-cloud-entrar" style="margin-bottom:10px;">Entrar</button>
+      <button class="btn btn-ghost btn-block" id="btn-cloud-criar-conta">Criar conta</button>
+    </div>
+    <div id="cloud-actions" style="display:none;">
+      <button class="btn btn-accent btn-block" id="btn-enviar-nuvem" style="margin-bottom:10px;">Enviar para nuvem</button>
+      <button class="btn btn-ghost btn-block" id="btn-baixar-nuvem" style="margin-bottom:10px;">Baixar da nuvem</button>
+      <button class="btn btn-ghost btn-block" id="btn-cloud-sair" style="color:#B8412F;">Sair (desconectar)</button>
+    </div>
+    <p style="font-size:12px; color:var(--ink-60); margin:14px 0 0; line-height:1.5;">
+      Dica: crie a conta uma vez, envie os produtos pra nuvem, e use o mesmo email/senha para baixar em outro celular.
     </p>
   </div>
 
