@@ -778,7 +778,7 @@ document.getElementById('backup-file-input').addEventListener('change', (e)=>{
    Pensado pra um vendedor usando um celular por vez (sem edição simultânea).
 ====================================================================== */
 const firebaseConfig = {
-  apiKey: "AIzaSyBs•••••••••••••••••••••••••••••••",
+  apiKey: "AIzaSyBsGiTaZ5_e9i-bLO8oBEWpKxtGyfz57wQ",
   authDomain: "vendedor-do-pt.firebaseapp.com",
   projectId: "vendedor-do-pt",
   storageBucket: "vendedor-do-pt.firebasestorage.app",
